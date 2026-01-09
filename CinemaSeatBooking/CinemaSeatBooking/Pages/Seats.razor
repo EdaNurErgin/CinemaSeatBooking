@@ -1,0 +1,158 @@
+﻿@page "/movies/{id:int}/seats"
+@using CinemaSeatBooking.Models
+@using CinemaSeatBooking.Services
+@inject MovieService MovieService
+@inject SeatService SeatState
+@inject NavigationManager Nav
+
+<h2 class="section-title">@movie?.Title • Koltuk Seçimi</h2>
+
+@if (movie is null)
+{
+    <div class="empty">Yükleniyor…</div>
+}
+else
+{
+    <div class="grid grid-2">
+        <div class="card padded">
+            <label>Seans</label>
+            <select @bind="selectedShowtimeId" @bind:after="OnShowtimeChanged">
+                <option value="">-- Seans seçin --</option>
+                @* 2. DÜZELTME: StartAt -> StartTime olarak değişti *@
+                @foreach (var st in movie.Showtimes.OrderBy(s => s.StartTime))
+                {
+                    <option value="@st.Id">
+                        @* 3. DÜZELTME: İsimler güncellendi (StartTime, TicketPrice) *@
+                        @st.StartTime.ToString("dd.MM.yyyy HH:mm") • @st.AuditoriumId • @st.TicketPrice ₺
+                    </option>
+                }
+            </select>
+
+            @if (selectedShowtime is null)
+            {
+                <div class="empty mt-3">Önce seans seçiniz.</div>
+            }
+            else
+            {
+                <div class="screen-bar mt-3"></div>
+                <div class="seat-legend">
+                    <span><span class="legend-dot dot-available"></span>Müsait</span>
+                    <span><span class="legend-dot dot-selected"></span>Seçili</span>
+                    <span><span class="legend-dot dot-reserved"></span>Rezerve</span>
+                </div>
+
+                <div @key="@($"{movie?.Id}-{selectedShowtimeId}")">
+                    <SeatMap Rows="10" Cols="16"
+                             ReservedSeats="reservedSeats"
+                             InitialSelectedSeats="@selectedSeats"
+                             OnSeatSelected="HandleSeatSelect" />
+                </div>
+            }
+
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn" @onclick="ClearSelection" disabled="@(selectedSeats.Count == 0)">Temizle</button>
+                <button class="btn btn-primary" @onclick="GoCheckout"
+                        disabled="@(selectedSeats.Count == 0 || selectedShowtime is null)">
+                    Rezervasyonu Tamamla
+                </button>
+            </div>
+        </div>
+
+       
+        @* Eğer BookingSummary içinde de eski isimler varsa orayı da düzeltmen gerekir *@
+        <BookingSummary Seats="@selectedSeats"
+                        UnitPrice="@(selectedShowtime?.TicketPrice ?? 0)"
+                        MovieTitle="@movie?.Title"
+                        Showtime="@selectedShowtime?.StartTime"
+                        Auditorium="@selectedShowtime?.AuditoriumId" />
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int id { get; set; } // URL'den int geliyor
+
+    Movie? movie;
+    Showtime? selectedShowtime;
+
+    // HTML Select her zaman string döndürür, bu yüzden string kalmalı
+    string? selectedShowtimeId;
+
+    HashSet<string> selectedSeats = new();
+    HashSet<string> reservedSeats = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await SeatState.LoadStateAsync();
+        selectedSeats = new HashSet<string>(SeatState.SelectedSeats);
+        movie = await MovieService.GetMovieByIdAsync(id);
+    }
+
+    void HandleSeatSelect(string seatId)
+    {
+        if (selectedSeats.Contains(seatId)) selectedSeats.Remove(seatId);
+        else selectedSeats.Add(seatId);
+
+        SeatState.ReplaceSelectedSeats(selectedSeats);
+        //UnitPrice -> TicketPrice
+        SeatState.UnitPrice = selectedShowtime?.TicketPrice ?? 0;
+        _ = SeatState.SaveStateAsync();
+        StateHasChanged();
+    }
+
+    void OnShowtimeChanged()
+    {
+        //Seçilen seansı bul
+        if (int.TryParse(selectedShowtimeId, out int stId))
+        {
+            selectedShowtime = movie?.Showtimes.FirstOrDefault(s => s.Id == stId);
+        }
+        else
+        {
+            selectedShowtime = null;
+        }
+
+        // Fiyatı güncelle
+        SeatState.UnitPrice = selectedShowtime?.TicketPrice ?? 0;
+
+        if (movie is null || selectedShowtime is null)
+            return;
+
+        // Seans ID'sini kaydet (Önceki hatayı önlemek için)
+        SeatState.SelectedShowtimeId = selectedShowtime.Id;
+
+        // Geçici seçimleri ayarla
+        var currentKey = $"{movie.Id}_{selectedShowtime.Id}";
+        SeatState.SetCurrentKey(currentKey);
+        selectedSeats = SeatState.GetSelectionsFor(currentKey);
+
+       
+        if (selectedShowtime.BookedSeats != null)
+        {
+            reservedSeats = new HashSet<string>(selectedShowtime.BookedSeats);
+        }
+        else
+        {
+            reservedSeats = new HashSet<string>();
+        }
+      
+
+        // Özet bilgiler
+        SeatState.SelectedMovieTitle = movie.Title;
+        SeatState.SelectedShowtime = selectedShowtime.StartTime;
+        SeatState.SelectedAuditorium = selectedShowtime.AuditoriumId;
+
+        _ = SeatState.SaveStateAsync();
+        StateHasChanged();
+    }
+
+    void ClearSelection()
+    {
+        selectedSeats.Clear();
+        SeatState.ReplaceSelectedSeats(selectedSeats);
+        _ = SeatState.SaveStateAsync();
+    }
+
+    // Checkout sayfasına da int id göndermelisin
+    void GoCheckout() => Nav.NavigateTo($"/checkout/{movie?.Id}");
+}

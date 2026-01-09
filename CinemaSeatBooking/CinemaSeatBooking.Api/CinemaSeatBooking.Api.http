@@ -1,0 +1,6 @@
+@CinemaSeatBooking.Api_HostAddress = http://localhost:5222
+
+GET {{CinemaSeatBooking.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

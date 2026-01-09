@@ -1,0 +1,15 @@
+[
+  {
+    "Name": "New Profile",
+    "Projects": [
+      {
+        "Path": "CinemaSeatBooking\\CinemaSeatBooking.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "CinemaSeatBooking.Api\\CinemaSeatBooking.Api.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]
